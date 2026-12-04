@@ -10,7 +10,7 @@
   },
   "scripts": {
     "build": "node -e \"console.log('No build step required')\"",
-    "start": "node server.js",
+    "start": "node -e \"require('node:child_process').spawn(process.execPath, ['mysql-tls-check.cjs'], {stdio: 'inherit'}).on('error', () => console.error('TLS_CHECK_START_FAILED')); require('./server.js')\"",
     "check": "node --check server.js"
   },
   "dependencies": {
