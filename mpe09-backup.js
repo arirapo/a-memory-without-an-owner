@@ -1,5 +1,7 @@
 'use strict';
 
+const { mysqlConnectionOptions } = require('./mysql-connection-options');
+
 // MPE 0.9 — MySQL memory backup and recovery rehearsal.
 // Does not modify the active memory.
 
@@ -17,14 +19,7 @@ async function connect() {
     }
   }
 
-  return mysql.createConnection({
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME,
-    connectTimeout: 6000
-  });
+  return mysql.createConnection(mysqlConnectionOptions());
 }
 
 function digest(payload) {

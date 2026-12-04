@@ -1,6 +1,8 @@
 
 'use strict';
 
+const { mysqlConnectionOptions } = require('./mysql-connection-options');
+
 // MPE Production Experiment 0.4
 // Safe serialized memory updates.
 //
@@ -83,14 +85,7 @@ function validate(state) {
 async function connect() {
   const mysql = require('mysql2/promise');
 
-  return mysql.createConnection({
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME,
-    connectTimeout: 6000
-  });
+  return mysql.createConnection(mysqlConnectionOptions());
 }
 
 async function ensureTable(db) {

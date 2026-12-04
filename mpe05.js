@@ -1,5 +1,7 @@
 'use strict';
 
+const { mysqlConnectionOptions } = require('./mysql-connection-options');
+
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -104,14 +106,7 @@ async function saveLocal(s) {
 async function connect() {
   const mysql = require('mysql2/promise');
 
-  return mysql.createConnection({
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME,
-    connectTimeout: 6000
-  });
+  return mysql.createConnection(mysqlConnectionOptions());
 }
 
 async function table(db) {

@@ -1,6 +1,8 @@
 
 'use strict';
 
+const { mysqlConnectionOptions } = require('./mysql-connection-options');
+
 // A Memory Without an Owner — Production Experiment 0.4
 // Portable persistence and protected concurrency test.
 // Experimental only: no participant contributions are accepted.
@@ -53,14 +55,7 @@ function sameOrigin(req) {
 async function oldMarker() {
   if (!process.env.DB_HOST) return null;
 
-  const db = await mysql.createConnection({
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME,
-    connectTimeout: 6000
-  });
+  const db = await mysql.createConnection(mysqlConnectionOptions());
 
   try {
     const [rows] = await db.execute(
