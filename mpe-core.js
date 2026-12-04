@@ -370,7 +370,9 @@ function evolveStep(dt) {
   evolveDeepField(dt);
 
   const keep = [];
-  const decay = [0.7, 0.85, 1.2, 1.5, 0.9][memory.weather];
+  const ecologyForgetting = memoryEcologySettings().forgetting;
+  const forgettingFactor = ecologyForgetting === 'pause' ? 0 : ecologyForgetting === 'slow' ? 0.35 : 1;
+  const decay = [0.7, 0.85, 1.2, 1.5, 0.9][memory.weather] * forgettingFactor;
   for (const n of memory.nodes) {
     if (n.anchor || n.ready > memory.days) {
       keep.push(n);
@@ -392,7 +394,7 @@ function evolveStep(dt) {
   memory.nodes = keep;
 
   const available = memory.nodes.filter(n => !n.anchor && !n.echo && n.ready <= memory.days);
-  for (let i = 0; i < Math.min(18, Math.floor(available.length / 5)); i++) {
+  for (let i = 0; i < (ecologyForgetting === 'pause' ? 0 : Math.min(18, Math.floor(available.length / 5))); i++) {
     const a = available[Math.floor(random() * available.length)];
     const b = available[Math.floor(random() * available.length)];
     if (!a || !b || a === b || !memory.nodes.includes(a) || !memory.nodes.includes(b)) continue;
@@ -439,12 +441,75 @@ function advance(days) {
   }
 }
 
+const ECOLOGY_DEFAULTS = Object.freeze({
+  timeRate: 4, spontaneous: 'gentle', forgetting: 'natural'
+});
+
+function memoryEcologySettings() {
+  const saved = memory.ecology || {};
+  return {
+    timeRate: Number.isFinite(saved.timeRate) && saved.timeRate >= 0 && saved.timeRate <= 12
+      ? saved.timeRate : ECOLOGY_DEFAULTS.timeRate,
+    spontaneous: ['off','low','gentle','active'].includes(saved.spontaneous)
+      ? saved.spontaneous : ECOLOGY_DEFAULTS.spontaneous,
+    forgetting: ['natural','slow','pause'].includes(saved.forgetting)
+      ? saved.forgetting : ECOLOGY_DEFAULTS.forgetting
+  };
+}
+
+function spawnAutonomous(realDays) {
+  const settings = memoryEcologySettings();
+  const rates = {off:0, low:0.3, gentle:0.85, active:1.75};
+  const rate = rates[settings.spontaneous];
+  if (!rate || realDays <= 0) return;
+
+  const visible = memory.nodes.filter(n => !n.anchor && n.ready <= memory.days).length;
+  const density = visible >= 30 ? 0.08 : visible >= 16 ? 0.3 : visible >= 8 ? 0.65 : 1;
+  const expected = Math.min(8, realDays * rate * density);
+  if (expected <= 0) return;
+
+  // Poisson events: irregular intervals and occasional silent days.
+  const threshold = Math.exp(-expected);
+  let product = 1, count = 0;
+  do { product *= random(); count++; } while (product > threshold && count <= 9);
+  const arrivals = Math.min(8, count - 1);
+
+  for (let i=0; i<arrivals && memory.nodes.length < 475; i++) {
+    const n = {
+      x: rnd(0.06,0.94), y:rnd(0.06,0.94),
+      s: rnd(0.24,0.55), p:rnd(0.18,0.55), h:rnd(0,360),
+      anchor:false, echo:false, autonomous:true,
+      ready: memory.days + rnd(0.15,1.8)
+    };
+    memory.nodes.push(n);
+    memory.autonomousGenerated = (memory.autonomousGenerated || 0) + 1;
+    stampDeep(n.x,n.y,0.018+n.p*0.025,0.05);
+  }
+}
+
 function evolve() {
   const t = now();
-  const elapsed = Math.min(3650, Math.max(0, t - memory.last) / 60000);
+  const realDays = Math.min(14, Math.max(0, t - memory.last) / 86400000);
+  // Update timestamp even if time is paused. Never catch up paused time later.
   memory.last = t;
-  if (elapsed > 0.0001) advance(elapsed);
+  const simDays = realDays * memoryEcologySettings().timeRate;
+  if (simDays > 0.000001) advance(simDays);
+  spawnAutonomous(realDays);
 }
+
+function setEcology(next) {
+  if (!next || typeof next !== 'object' || Array.isArray(next) ||
+      !Number.isInteger(next.timeRate) || next.timeRate < 0 || next.timeRate > 12 ||
+      !['off','low','gentle','active'].includes(next.spontaneous) ||
+      !['natural','slow','pause'].includes(next.forgetting) ||
+      Object.keys(next).sort().join(',') !== 'forgetting,spontaneous,timeRate') {
+    throw Error('invalid_ecology_settings');
+  }
+  // Apply elapsed time under the *old* settings before changing them.
+  evolve();
+  memory.ecology = {timeRate:next.timeRate,spontaneous:next.spontaneous,forgetting:next.forgetting};
+}
+
 
 function submit(features) {
   if (!Array.isArray(features) || features.length !== 8 || features.some(v => typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1)) return false;
@@ -493,6 +558,8 @@ function snapshot() {
     weather: names[memory.weather],
     epoch: memory.epoch,
     regenerations: memory.regenerations,
+    autonomousGenerated: memory.autonomousGenerated || 0,
+    ecology: memoryEcologySettings(),
     echoes: memory.nodes.filter(n => n.echo && n.ready <= memory.days).length,
     deepField: memory.deep.map(v => +v.toFixed(3)),
     deepStats: { mean: +deep.mean.toFixed(4), max: +deep.max.toFixed(4), active: deep.active, moments: memory.deepMoments, variance: +deep.variance.toFixed(6), contrast: +deep.contrast.toFixed(4) },
@@ -564,6 +631,7 @@ function tick() {
 return {
   currentState,
   tick,
+  setEcology,
   offer,
   simulate,
   age,

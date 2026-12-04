@@ -212,6 +212,8 @@ function apply(s, action, value) {
       return s;
     }
     e.offer(value.features);
+  } else if (action === 'ecology') {
+    e.setEcology(value);
   } else if (action === 'tick') {
     e.tick();
   } else if (action === 'simulate') {
@@ -309,6 +311,8 @@ function summary(s) {
     offers: d.offers,
     forgotten: d.forgotten,
     regenerations: d.regenerations,
+    autonomousGenerated: d.autonomousGenerated,
+    ecology: d.ecology,
     visible: d.visible,
     echoes: d.echoes,
     deepStats: d.deepStats,

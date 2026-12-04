@@ -151,6 +151,7 @@ button.secondary {
   background: #293d48; color: #eee8df; border: 1px solid #506b77;
 }
 button:disabled { opacity: .5; cursor: default; }
+select { width:100%;padding:12px;border:1px solid #506b77;border-radius:8px;background:#0c1924;color:#eee8df; }
 input {
   width: 100%; padding: 12px; border-radius: 8px;
   border: 1px solid #506b77; background: #0c1924;
@@ -200,6 +201,19 @@ Download Memory Backup
 <button id="restoreDrill">
 Test Memory Restoration
 </button>
+
+<div style="margin-top:22px;border-top:1px solid #506b77;padding-top:16px">
+  <p><strong>MPE 1.4 — Memory Ecology</strong></p>
+  <label for="ecoRate">Simulated days per real day (0–12)</label>
+  <input id="ecoRate" type="number" min="0" max="12" step="1" value="4">
+  <label for="ecoSpontaneous">Spontaneous memory activity</label>
+  <select id="ecoSpontaneous"><option value="off">Off</option><option value="low">Low</option><option value="gentle" selected>Gentle</option><option value="active">Active</option></select>
+  <label for="ecoForgetting">Forgetting</label>
+  <select id="ecoForgetting"><option value="natural" selected>Natural</option><option value="slow">Slow</option><option value="pause">Pause fading</option></select>
+  <p style="color:#aebdc5;font-size:12px">New settings only affect the future. Memory is never reset. Autonomous events do not count as participant offerings.</p>
+  <button id="ecoRead" class="secondary">Read Ecology</button>
+  <button id="ecoSave">Save Ecology</button>
+</div>
 <pre id="result">Ready.</pre>
 </section>
 </main>
@@ -233,6 +247,36 @@ async function call(url, method = 'GET') {
     buttons.forEach(button => button.disabled = false);
   }
 }
+
+
+async function ecologyAction(save) {
+  const secret=document.getElementById('key').value;
+  document.getElementById('key').value='';
+  buttons.forEach(b=>b.disabled=true);
+  output.textContent='Contacting memory ecology…';
+  try {
+    const settings={
+      timeRate:Number(document.getElementById('ecoRate').value),
+      spontaneous:document.getElementById('ecoSpontaneous').value,
+      forgetting:document.getElementById('ecoForgetting').value
+    };
+    const response=await fetch(save?'/api/ecology/set':'/api/ecology/view',{
+      method:'POST',cache:'no-store',
+      headers:{'X-MPE-Admin-Key':secret,'Content-Type':'application/json'},
+      body:save?JSON.stringify(settings):'{}'
+    });
+    const result=await response.json();
+    output.textContent=JSON.stringify(result,null,2);
+    if(response.ok && result.ecology){
+      document.getElementById('ecoRate').value=result.ecology.timeRate;
+      document.getElementById('ecoSpontaneous').value=result.ecology.spontaneous;
+      document.getElementById('ecoForgetting').value=result.ecology.forgetting;
+    }
+  } catch(e){output.textContent='Ecology request failed: '+e.message;}
+  finally{buttons.forEach(b=>b.disabled=false);}
+}
+document.getElementById('ecoRead').onclick=()=>ecologyAction(false);
+document.getElementById('ecoSave').onclick=()=>ecologyAction(true);
 
 document.getElementById('read').onclick =
   () => call('/api/memory/state');
@@ -336,7 +380,7 @@ const server = http.createServer(async (req, res) => {
   ) {
     return json(res, 200, {
       status: 'ok',
-      version: '1.2.0-experiment',
+      version: '1.4.0-ecology',
       startedAt,
       storage: store.mode
     });
@@ -730,6 +774,42 @@ const server = http.createServer(async (req, res) => {
         error: 'retry_test_failed'
       });
     }
+  }
+
+
+  // All ecology controls are administrator-only. Public memory endpoints unchanged.
+  if (p === '/api/ecology/view' || p === '/api/ecology/set') {
+    if (req.method !== 'POST') return json(res,405,{error:'method_not_allowed'});
+    if (!sameOrigin(req)) return json(res,403,{error:'origin_rejected'});
+    if (!authorized(req)) return json(res,401,{error:'admin_key_required'});
+    if (p === '/api/ecology/view') {
+      try {
+        const state=await mpe05.read();
+        if(!state) return json(res,503,{error:'not_initialized'});
+        const report=mpe05.summary(state);
+        return json(res,200,{ecology:report.ecology,revision:report.revision,days:report.days,visible:report.visible,autonomousGenerated:report.autonomousGenerated,offers:report.offers});
+      } catch(e){console.error('Ecology read:',e.code||e.message);return json(res,503,{error:'ecology_unavailable'});}
+    }
+    let body='',tooLarge=false;
+    req.on('data',chunk=>{if(tooLarge)return;if(Buffer.byteLength(body)+chunk.length>512){tooLarge=true;return;}body+=chunk.toString('utf8');});
+    req.on('end',async()=>{
+      if(tooLarge)return json(res,413,{error:'request_too_large'});
+      let settings;
+      try{settings=JSON.parse(body);}catch{return json(res,400,{error:'invalid_json'});}
+      if(!settings || typeof settings!=='object' || Array.isArray(settings) ||
+         !Number.isInteger(settings.timeRate) || settings.timeRate<0 || settings.timeRate>12 ||
+         !['off','low','gentle','active'].includes(settings.spontaneous) ||
+         !['natural','slow','pause'].includes(settings.forgetting) ||
+         Object.keys(settings).sort().join(',')!=='forgetting,spontaneous,timeRate'){
+        return json(res,400,{error:'invalid_ecology_settings'});
+      }
+      try{
+        const state=await mpe05.change('ecology',settings);
+        const report=mpe05.summary(state);
+        return json(res,200,{saved:true,ecology:report.ecology,revision:report.revision,days:report.days,visible:report.visible,autonomousGenerated:report.autonomousGenerated});
+      }catch(e){console.error('Ecology save:',e.code||e.message);return json(res,503,{error:'ecology_save_failed'});}
+    });
+    return;
   }
 
   if (req.method === 'GET' && p === '/api/test/marker') {
