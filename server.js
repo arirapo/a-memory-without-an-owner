@@ -209,6 +209,7 @@ Test Memory Restoration
   <button id="ecoRead" class="secondary">Read Ecology</button>
   <button id="ecoSave">Save Ecology</button>
 </div>
+<button id="tlsCheck" class="secondary">Test verified MySQL TLS</button>
 <pre id="result">Ready.</pre>
 </section>
 </main>
@@ -272,6 +273,9 @@ async function ecologyAction(save) {
 }
 document.getElementById('ecoRead').onclick=()=>ecologyAction(false);
 document.getElementById('ecoSave').onclick=()=>ecologyAction(true);
+
+document.getElementById('tlsCheck').onclick =
+  () => call('/api/admin/tls-check', 'POST');
 
 document.getElementById('read').onclick =
   () => call('/api/memory/state');
@@ -805,6 +809,45 @@ const server = http.createServer(async (req, res) => {
       }catch(e){console.error('Ecology save:',e.code||e.message);return json(res,503,{error:'ecology_save_failed'});}
     });
     return;
+  }
+
+
+  // Temporary administrator-only, read-only verified TLS check.
+  if (p === '/api/admin/tls-check') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
+    if (!sameOrigin(req)) return json(res, 403, { error: 'origin_rejected' });
+    if (!authorized(req)) return json(res, 401, { error: 'admin_key_required' });
+    let db;
+    try {
+      db = await mysql.createConnection({
+        host: process.env.DB_HOST,
+        port: Number(process.env.DB_PORT || 3306),
+        user: process.env.DB_USER,
+        password: process.env.DB_PASSWORD,
+        database: process.env.DB_NAME,
+        connectTimeout: 6000,
+        ssl: { rejectUnauthorized: true }
+      });
+      await db.query('SELECT 1 AS connection_test');
+      const [rows] = await db.query("SHOW SESSION STATUS LIKE 'Ssl_cipher'");
+      const cipher = rows[0]?.Value || '';
+      return json(res, 200, {
+        connected: true,
+        tlsVerified: true,
+        encrypted: cipher.length > 0,
+        tlsCipher: cipher || null
+      });
+    } catch (error) {
+      const code = typeof error.code === 'string' ? error.code : 'UNKNOWN';
+      console.error('Verified TLS check:', code);
+      return json(res, 503, {
+        connected: false,
+        tlsVerified: false,
+        errorCode: code
+      });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
   }
 
   if (req.method === 'GET' && p === '/api/test/marker') {
